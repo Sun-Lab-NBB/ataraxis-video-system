@@ -6,7 +6,7 @@ build-backend = "hatchling.build"
 # Project metadata section. Provides the general ID information about the project.
 [project]
 name = "ataraxis-video-system"
-version = "5.2.0"
+version = "5.2.1"
 description = "Interfaces with a wide range of cameras to flexibly record visual stream data as video files."
 readme = "README.md"
 license = "Apache-2.0"
@@ -74,7 +74,7 @@ dependencies = [
 
     # Ataraxis Libraries
     "ataraxis-time>=7,<8",
-    "ataraxis-base-utilities>=7,<8",
+    "ataraxis-base-utilities>=7.1,<8",   # 7.1 first exports guard_agent_call
     "ataraxis-data-structures>=7.1,<8",  # 7.1 first exports the archive indexing log discovery reads
 ]
 
@@ -98,6 +98,7 @@ dev = [
 
     # Development Automation
     "ataraxis-automation>=9,<10",
+    "pytest>=9,<9.2",  # 9.2 ignores the node ID rewrite through which pytest-xdist 3.8 applies xdist_group markers
 
     # Types
     "types-psutil>=7,<8",

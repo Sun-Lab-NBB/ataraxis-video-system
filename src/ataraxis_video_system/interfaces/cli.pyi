@@ -31,6 +31,9 @@ from ..video import (
 from ..orchestration import run_log_processing_pipeline as run_log_processing_pipeline
 
 _CONTEXT_SETTINGS: dict[str, int]
+_MCP_SERVER: str
+_CLI_REFERENCE_SKILL: str
+_AGENT_REPLACEMENTS: dict[str, str | None]
 
 @dataclass(frozen=True, slots=True)
 class _SharedConfigurationParameters:
@@ -41,6 +44,13 @@ class _SharedConfigurationParameters:
 _pass_shared_parameters: Incomplete
 
 def _report_command_failure[**P](command: Callable[P, None]) -> Callable[P, None]: ...
+
+class _AgentGuardedGroup(click.Group):
+    group_class = type
+    def resolve_command(
+        self, ctx: click.Context, args: list[str]
+    ) -> tuple[str | None, click.Command | None, list[str]]: ...
+
 def axvs_cli() -> None: ...
 def cti_group() -> None: ...
 @_report_command_failure

@@ -9,7 +9,7 @@ from collections.abc import Callable, Iterator
 
 import click
 import numpy as np
-from ataraxis_base_utilities import LogLevel, console
+from ataraxis_base_utilities import LogLevel, console, guard_agent_call
 from ataraxis_data_structures import DataLogger, assemble_log_archives
 
 from ..video import (
@@ -38,6 +38,31 @@ console.enable()
 
 _CONTEXT_SETTINGS: dict[str, int] = {"max_content_width": 120}
 """Ensures that displayed Click help messages are formatted according to the lab standard."""
+
+_MCP_SERVER: str = "ataraxis-video-system"
+"""The name of the MCP server whose tools replace the CLI commands for AI agents."""
+
+_CLI_REFERENCE_SKILL: str = "video:cli-reference"
+"""The name of the skill that documents when an AI agent may run a CLI command."""
+
+_AGENT_REPLACEMENTS: dict[str, str | None] = {
+    "axvs cti set": "the set_cti_file_tool tool",
+    "axvs cti check": "the get_cti_status_tool tool",
+    "axvs check devices": "the list_cameras_tool tool",
+    "axvs check compatibility": "the check_runtime_requirements_tool tool",
+    "axvs run": (
+        "the start_video_session_tool, start_frame_saving_tool, stop_frame_saving_tool, and "
+        "stop_video_session_tool tools"
+    ),
+    "axvs process": "the prepare_log_processing_batch_tool and execute_log_processing_jobs_tool tools",
+    "axvs mcp": None,
+    "axvs configure read": "the read_genicam_node_tool tool",
+    "axvs configure write": "the write_genicam_node_tool tool",
+    "axvs configure dump": "the dump_genicam_config_tool tool",
+    "axvs configure load": "the load_genicam_config_tool tool",
+}
+"""Maps the full name of every CLI command to the MCP tools that replace it for AI agents, or to None for a command
+that AI agents may run."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -104,7 +129,50 @@ def _report_command_failure[**P](command: Callable[P, None]) -> Callable[P, None
     return report
 
 
-@click.group("axvs", context_settings=_CONTEXT_SETTINGS)
+class _AgentGuardedGroup(click.Group):
+    """Refuses an AI agent's call to any subcommand replaced by an MCP tool."""
+
+    group_class = type
+    """Makes every subgroup declared through this group's group() decorator a guarded group as well."""
+
+    def resolve_command(
+        self, ctx: click.Context, args: list[str]
+    ) -> tuple[str | None, click.Command | None, list[str]]:
+        """Resolves the called subcommand, refusing an AI agent's call to a command replaced by an MCP tool.
+
+        Args:
+            ctx: The context of this group's invocation.
+            args: The remaining command-line arguments, starting with the subcommand name.
+
+        Returns:
+            A tuple of the subcommand name, the subcommand, and the arguments that follow the subcommand name.
+
+        Raises:
+            PermissionError: If an AI agent calls a command replaced by an MCP tool.
+        """
+        name, command, remaining = super().resolve_command(ctx=ctx, args=args)
+        if command is None or isinstance(command, click.Group):
+            return name, command, remaining
+
+        command_path = f"{ctx.command.name} {command.name}"
+        parent = ctx.parent
+        while parent is not None:
+            command_path = f"{parent.command.name} {command_path}"
+            parent = parent.parent
+
+        # Forwards only Click's own help flags, since the guard lets through any call carrying '-h', which this CLI
+        # never treats as a help request.
+        guard_agent_call(
+            server=_MCP_SERVER,
+            command=command_path,
+            replacement=_AGENT_REPLACEMENTS[command_path],
+            skill=_CLI_REFERENCE_SKILL,
+            arguments=[argument for argument in remaining if argument in ctx.help_option_names],
+        )
+        return name, command, remaining
+
+
+@click.group("axvs", cls=_AgentGuardedGroup, context_settings=_CONTEXT_SETTINGS)
 def axvs_cli() -> None:
     """Serves as the entry-point for interfacing with all interactive components of the ataraxis-video-system (AXVS)
     library.
